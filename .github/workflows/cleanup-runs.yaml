@@ -51,6 +51,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           OWNER: ${{ secrets.OWNER }}
+          # Keep archived logs small: cap each full.log, prune old run dirs.
+          MAX_LOG_BYTES: '2000000'
+          RETENTION_DAYS: '7'
         run: |
           set -euo pipefail
 
@@ -130,6 +133,16 @@ jobs:
             LOG_SIZE=$(wc -c < "/tmp/debug/${LOG_DIR}/full.log" | tr -d ' ')
             echo "📄 full.log (${LOG_SIZE} bytes)"
 
+            # ── Cap full.log: keep only the tail (where failures show up) ─
+            if [ "$LOG_SIZE" -gt "$MAX_LOG_BYTES" ]; then
+              {
+                echo "[truncated by cleanup-runs: kept last ${MAX_LOG_BYTES} of ${LOG_SIZE} bytes]"
+                tail -c "$MAX_LOG_BYTES" "/tmp/debug/${LOG_DIR}/full.log"
+              } > "/tmp/debug/${LOG_DIR}/full.log.tmp"
+              mv "/tmp/debug/${LOG_DIR}/full.log.tmp" "/tmp/debug/${LOG_DIR}/full.log"
+              echo "✂️  full.log capped to last ${MAX_LOG_BYTES} bytes"
+            fi
+
             # ── Delete run from public repo ─────────────────────────────
             gh run delete "${run_id}" --repo "${{ github.repository }}" 2>/dev/null || true
             echo "🗑️  Run $run_id deleted from public repo"
@@ -140,6 +153,26 @@ jobs:
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
           git add -f ci-logs/ 2>/dev/null || true
+
+          # ── Retention: drop run dirs older than RETENTION_DAYS ──────────
+          # Uses the "Created" timestamp in each summary.md (the clone is
+          # shallow, so git dates aren't available). Dirs whose date can't be
+          # read are kept.
+          CUTOFF=$(date -u -d "-${RETENTION_DAYS} days" +%s)
+          PRUNED=0
+          for summary in ci-logs/*/*/summary.md; do
+            [ -f "$summary" ] || continue
+            created=$(sed -n 's/^| *Created *| *\([^ |]*\).*/\1/p' "$summary" | head -1)
+            [ -n "$created" ] || continue
+            ts=$(date -u -d "$created" +%s 2>/dev/null) || continue
+            if [ "$ts" -lt "$CUTOFF" ]; then
+              git rm -rq --ignore-unmatch "$(dirname "$summary")"
+              rm -rf "$(dirname "$summary")"
+              PRUNED=$((PRUNED + 1))
+            fi
+          done
+          echo "🧹 Pruned ${PRUNED} run dir(s) older than ${RETENTION_DAYS} days"
+
           if git diff --cached --quiet; then
             echo "No new logs to commit"
           else
