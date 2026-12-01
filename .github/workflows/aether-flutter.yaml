@@ -549,8 +549,13 @@ jobs:
           # Share Extension Developer ID Profile
           echo "${{ secrets.MACOS_SHARE_EXT_DEVELOPER_ID_PROFILE_BASE64 }}" | base64 --decode > "$PP_DIR/aether_macos_share_ext.provisionprofile"
           
-          # Expand $(AppIdentifierPrefix) so the entitlement matches the Team ID prefix.
-          sed -i '' 's/$(AppIdentifierPrefix)/JDXS7993X9./g' macos/Runner/Release.entitlements
+          # The app and its extension are re-signed by hand below with
+          # `codesign --entitlements <source file>`, which embeds build-setting
+          # references like $(FF_APP_GROUP) literally; App Store Connect rejects
+          # that ("Invalid code signing entitlements"). Expand them from each
+          # target's real build settings; fails if any reference is unresolved.
+          python3 .github/scripts/expand-entitlements.py macos/Runner.xcodeproj Runner Release macos/Runner/Release.entitlements
+          python3 .github/scripts/expand-entitlements.py macos/Runner.xcodeproj ShareExtension Release macos/ShareExtension/ShareExtension.entitlements
           echo "Provisioning profiles installed ✓"
 
       - name: Resolve SPM dependencies
