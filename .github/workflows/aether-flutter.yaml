@@ -119,7 +119,7 @@ jobs:
 
           if [[ "${ENV}" == "dev" ]]; then
             GIT_SHA=$(git rev-parse --short HEAD)
-            BUILD_NAME="${BASE_VERSION}-dev.${GIT_SHA}"
+            BUILD_NAME="${BASE_VERSION}-dev.g${GIT_SHA}"
           else
             BUILD_NAME="${BASE_VERSION}"
           fi
@@ -833,7 +833,7 @@ jobs:
           multipart-concurrent: true
           keep-file-fresh: true
 
-      # No tag push here: the Android job's `<semver>-dev.<sha>` tag is the
+      # No tag push here: the Android job's `<semver>-dev.g<sha>` tag is the
       # only dev tag.
 
 
